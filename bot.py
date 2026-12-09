@@ -84,7 +84,11 @@ async def on_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
         context.user_data["quality"]=int(data.split(":")[1])
         await q.edit_message_text(f"✅ Quality: {context.user_data['quality']}p"); return
     if data.startswith("get:"):
-        _,mode,url=data.split(":",2)
+        _,mode=data.split(":",1)
+        url=context.user_data.get("pending_url")
+        if not url:
+            await q.edit_message_text("Fadlan link-ga mar kale soo dir.")
+            return
         await q.edit_message_text(tr(context,"working"))
         if mode=="playlist":
             await do_playlist(q.message,context,url)
@@ -108,14 +112,16 @@ async def handle_link(update:Update,context:ContextTypes.DEFAULT_TYPE):
             title=info.get("title") or "Playlist"
             count=len(entries)
             await status.edit_text(f"📚 {title}\n🎬 {count} video(s)\nPlaylist-ka waa la aqoonsaday. Riix si aad u soo dejiso.")
-            kb=InlineKeyboardMarkup([[InlineKeyboardButton("⬇️ Download playlist",callback_data="get:playlist:"+url)]])
+            context.user_data["pending_url"]=url
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("⬇️ Download playlist",callback_data="get:playlist")]])
             await status.edit_reply_markup(reply_markup=kb)
             return
         title=info.get("title","Video")
         duration=fmt_duration(info.get("duration"))
         site=urlparse(info.get("webpage_url",url)).netloc
-        kb=InlineKeyboardMarkup([[InlineKeyboardButton("🎬 Video",callback_data="get:video:"+url),
-                                  InlineKeyboardButton("🎵 MP3",callback_data="get:audio:"+url)]])
+        context.user_data["pending_url"]=url
+        kb=InlineKeyboardMarkup([[InlineKeyboardButton("🎬 Video",callback_data="get:video"),
+                                  InlineKeyboardButton("🎵 MP3",callback_data="get:audio")]])
         thumb=info.get("thumbnail")
         caption=tr(context,"preview",title=title[:180],duration=duration,site=site)
         if thumb:
