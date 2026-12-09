@@ -4,144 +4,201 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 import yt_dlp
-from telegram import Update
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ChatAction
-from telegram.ext import Application, CommandHandler, MessageHandler, ContextTypes, filters
+from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
 TOKEN = os.getenv("BOT_TOKEN")
 MAX_FILE_MB = int(os.getenv("MAX_FILE_MB", "49"))
+MAX_PLAYLIST_ITEMS = int(os.getenv("MAX_PLAYLIST_ITEMS", "10"))
 DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "video_bot"
 DOWNLOAD_DIR.mkdir(exist_ok=True)
 URL_RE = re.compile(r"https?://\S+", re.I)
-
-logging.basicConfig(
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    level=os.getenv("LOG_LEVEL", "INFO"),
-)
+logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=os.getenv("LOG_LEVEL", "INFO"))
 log = logging.getLogger("video-downloader")
-# Avoid leaking the Telegram bot token through HTTP request URLs in Railway logs.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logging.getLogger("telegram").setLevel(logging.WARNING)
 
+TEXT = {
+ "so": {"welcome":"🎬 Ku soo dhowow Somali Video Downloader!\nIi soo dir link-ga video ama playlist. /help — caawimaad\n/quality — tayada | /lang — luqadda",
+       "help":"Ii soo dir link. Bot-ku wuxuu soo bandhigayaa preview, kadib dooro Video ama MP3. Playlist: ilaa {n} muuqaal. /quality iyo /lang.",
+       "preview":"🎞️ **{title}**\n⏱️ {duration} | 🌐 {site}\nDooro waxa aad rabto:",
+       "working":"⏳ Waan diyaarinayaa…","downloading":"⬇️ Soo dejinaya: {pct}%","sending":"📤 Telegram ayaan kuu dirayaa…",
+       "failed":"❌ Soo dejintu way fashilantay: {error}","done":"✅ Waa la dhammeeyay.","choose":"Dooro tayada video-ga:","lang":"Luqadda waa Soomaali.","too_many":"Playlist-ku wuxuu ka badan yahay xadka {n} video."},
+ "en": {"welcome":"🎬 Welcome to Somali Video Downloader!\nSend a video or playlist link. /help\n/quality — quality | /lang — language",
+       "help":"Send a link. The bot shows a preview, then choose Video or MP3. Playlists: up to {n} items. Use /quality and /lang.",
+       "preview":"🎞️ **{title}**\n⏱️ {duration} | 🌐 {site}\nChoose an action:",
+       "working":"⏳ Preparing…","downloading":"⬇️ Downloading: {pct}%","sending":"📤 Sending to Telegram…",
+       "failed":"❌ Download failed: {error}","done":"✅ Finished.","choose":"Choose video quality:","lang":"Language set to English.","too_many":"Playlist exceeds the {n}-video limit."},
+ "ar": {"welcome":"🎬 أهلاً بك في أداة تنزيل الفيديو!\nأرسل رابط فيديو أو قائمة تشغيل. /help",
+       "help":"أرسل الرابط، ثم اختر فيديو أو MP3. الحد الأقصى للقائمة {n}. /quality للجودة و/lang للغة.",
+       "preview":"🎞️ **{title}**\n⏱️ {duration} | 🌐 {site}\nاختر الإجراء:",
+       "working":"⏳ جارٍ التحضير…","downloading":"⬇️ جارٍ التنزيل: {pct}%","sending":"📤 جارٍ الإرسال إلى Telegram…",
+       "failed":"❌ فشل التنزيل: {error}","done":"✅ اكتمل.","choose":"اختر جودة الفيديو:","lang":"تم ضبط اللغة إلى العربية.","too_many":"القائمة تتجاوز حد {n} فيديو."}
+}
+def tr(context, key, **kwargs):
+    lang=context.user_data.get("lang","so")
+    return TEXT.get(lang,TEXT["so"]).get(key,TEXT["so"].get(key,"")).format(**kwargs)
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "🎬 Ku soo dhowow Somali Video Downloader!\n\n"
-        "Ii soo dir link-ga video-ga. Waxaan isku dayayaa inaan kuu soo dejiyo "
-        "tayada ugu sarreysa ee Telegram aqbalo.\n"
-        "Amarro: /start /help /audio"
-    )
+def fmt_duration(seconds):
+    if not seconds: return "?"
+    m,s=divmod(int(seconds),60); h,m=divmod(m,60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
+def base_opts():
+    return {"quiet":True,"no_warnings":True,"noplaylist":False,"socket_timeout":30,"retries":3,
+            "fragment_retries":3,"restrictfilenames":True,"outtmpl":str(DOWNLOAD_DIR/"%(title).70s-%(id)s.%(ext)s"),
+            "max_filesize":MAX_FILE_MB*1024*1024,"ignoreerrors":False}
 
-async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text(
-        "Sida loo isticmaalo:\n"
-        "1. Nuqul ka samee link-ga video-ga.\n"
-        "2. Halkan iigu soo dir.\n"
-        "3. Sug inta uu soo degayo.\n\n"
-        "Waxaan adeegsadaa yt-dlp; helitaanka website kasta wuxuu ku xiran yahay "
-        "taageerada yt-dlp iyo xeerarka website-ka. Ha soo dirin wax aadan xaq u lahayn."
-    )
-
-
-async def audio_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data["audio_only"] = True
-    await update.message.reply_text("🎵 Hadda ii soo dir link-ga; waxaan ka soo saaraya MP3.")
-
-
-def download(url: str, audio_only: bool):
-    opts = {
-        "outtmpl": str(DOWNLOAD_DIR / "%(title).80s-%(id)s.%(ext)s"),
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-        "restrictfilenames": True,
-        "max_filesize": MAX_FILE_MB * 1024 * 1024,
-        "socket_timeout": 25,
-        "retries": 2,
-        "fragment_retries": 2,
-    }
-    if audio_only:
-        opts.update({
-            "format": "bestaudio/best",
-            "postprocessors": [{
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "192",
-            }],
-        })
-    else:
-        opts["format"] = (
-            f"best[filesize<={MAX_FILE_MB}M][ext=mp4]/"
-            f"best[height<=1080][filesize<={MAX_FILE_MB}M]/"
-            f"best[filesize<={MAX_FILE_MB}M]/best"
-        )
-        opts["merge_output_format"] = "mp4"
-
+def extract_preview(url):
+    opts=base_opts(); opts.update({"skip_download":True,"extract_flat":"in_playlist"})
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        filename = Path(ydl.prepare_filename(info))
-        if audio_only:
-            filename = filename.with_suffix(".mp3")
-        elif not filename.exists():
-            candidates = list(DOWNLOAD_DIR.glob(f"*{info.get('id', '')}*"))
-            if candidates:
-                filename = candidates[0]
-        return filename, info.get("title", "Downloaded media")
+        return ydl.extract_info(url,download=False)
 
+async def start(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    await update.effective_message.reply_text(tr(context,"welcome"))
+async def help_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    await update.effective_message.reply_text(tr(context,"help",n=MAX_PLAYLIST_ITEMS))
+async def lang_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    kb=InlineKeyboardMarkup([[InlineKeyboardButton("🇸🇴 Soomaali",callback_data="lang:so"),InlineKeyboardButton("🇬🇧 English",callback_data="lang:en"),InlineKeyboardButton("🇸🇦 العربية",callback_data="lang:ar")]])
+    await update.effective_message.reply_text("Dooro luqad / Choose language / اختر اللغة",reply_markup=kb)
+async def quality_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    kb=InlineKeyboardMarkup([[InlineKeyboardButton("4K / Best",callback_data="quality:2160"),InlineKeyboardButton("1080p",callback_data="quality:1080")],
+                             [InlineKeyboardButton("720p",callback_data="quality:720"),InlineKeyboardButton("480p",callback_data="quality:480")]])
+    await update.effective_message.reply_text(tr(context,"choose"),reply_markup=kb)
+async def audio_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    context.user_data["next_audio"]=True
+    await update.effective_message.reply_text("🎵 Hadda ii soo dir link-ga MP3.")
 
-async def handle_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    message = update.message
-    match = URL_RE.search(message.text or "")
+async def on_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    q=update.callback_query; await q.answer()
+    data=q.data or ""
+    if data.startswith("lang:"):
+        context.user_data["lang"]=data.split(":")[1]
+        await q.edit_message_text(tr(context,"lang")); return
+    if data.startswith("quality:"):
+        context.user_data["quality"]=int(data.split(":")[1])
+        await q.edit_message_text(f"✅ Quality: {context.user_data['quality']}p"); return
+    if data.startswith("get:"):
+        _,mode,url=data.split(":",2)
+        await q.edit_message_text(tr(context,"working"))
+        await do_download(q.message,context,url,mode=="audio")
+        
+async def handle_link(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    msg=update.effective_message
+    match=URL_RE.search(msg.text or "")
     if not match:
         return
-    url = match.group(0).rstrip(".,)")
-    audio_only = context.user_data.pop("audio_only", False)
-    status = await message.reply_text("⏳ Link-ga waan hubinayaa, sug fadlan...")
+    url=match.group(0).rstrip(".,);]")
+    status=await msg.reply_text(tr(context,"working"))
     try:
-        await context.bot.send_chat_action(message.chat_id, ChatAction.TYPING)
-        path, title = await asyncio.to_thread(download, url, audio_only)
-        if not path.exists():
-            raise RuntimeError("Faylka lama helin kadib soo dejinta.")
-        size_mb = path.stat().st_size / (1024 * 1024)
-        if size_mb > MAX_FILE_MB:
-            raise RuntimeError(f"Faylku waa {size_mb:.1f} MB; xadka hadda waa {MAX_FILE_MB} MB.")
-        await status.edit_text("📤 Soo dejintu way dhammaatay; Telegram ayaan kuu dirayaa...")
+        info=await asyncio.to_thread(extract_preview,url)
+        entries=info.get("entries") if info else None
+        if entries is not None:
+            entries=[e for e in entries if e]
+            if len(entries)>MAX_PLAYLIST_ITEMS:
+                await status.edit_text(tr(context,"too_many",n=MAX_PLAYLIST_ITEMS)); return
+            title=info.get("title") or "Playlist"
+            count=len(entries)
+            await status.edit_text(f"📚 {title}\n🎬 {count} video(s)\nPlaylist-ka waa la aqoonsaday. Riix si aad u soo dejiso.")
+            kb=InlineKeyboardMarkup([[InlineKeyboardButton("⬇️ Download playlist",callback_data="get:playlist:"+url)]])
+            await status.edit_reply_markup(reply_markup=kb)
+            return
+        title=info.get("title","Video")
+        duration=fmt_duration(info.get("duration"))
+        site=urlparse(info.get("webpage_url",url)).netloc
+        kb=InlineKeyboardMarkup([[InlineKeyboardButton("🎬 Video",callback_data="get:video:"+url),
+                                  InlineKeyboardButton("🎵 MP3",callback_data="get:audio:"+url)]])
+        thumb=info.get("thumbnail")
+        caption=tr(context,"preview",title=title[:180],duration=duration,site=site)
+        if thumb:
+            try:
+                await msg.reply_photo(photo=thumb,caption=caption,reply_markup=kb)
+                await status.delete()
+                return
+            except Exception: pass
+        await status.edit_text(caption,reply_markup=kb,parse_mode="Markdown")
+    except Exception as exc:
+        log.exception("Preview failed")
+        await status.edit_text(tr(context,"failed",error=str(exc)[:500]))
+
+async def progress_update(status,context,pct_box):
+    pct=pct_box["pct"]
+    try: await status.edit_text(tr(context,"downloading",pct=pct))
+    except Exception: pass
+
+def download_media(url,audio_only,quality,progress_hook):
+    opts=base_opts()
+    opts.update({"noplaylist":True,"progress_hooks":[progress_hook]})
+    if audio_only:
+        opts.update({"format":"bestaudio/best","postprocessors":[{"key":"FFmpegExtractAudio","preferredcodec":"mp3","preferredquality":"192"}]})
+    else:
+        fmt=f"bestvideo[height<={quality}]+bestaudio/best[height<={quality}]/best[height<={quality}]/best"
+        opts.update({"format":fmt,"merge_output_format":"mp4"})
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info=ydl.extract_info(url,download=True)
+        path=Path(ydl.prepare_filename(info))
+        if audio_only: path=path.with_suffix(".mp3")
+        elif not path.exists():
+            matches=list(DOWNLOAD_DIR.glob(f"*{info.get('id','')}*"))
+            if matches: path=matches[0]
+        return path,info.get("title","Media")
+
+async def do_download(message,context,url,audio_only=False):
+    status=await message.reply_text(tr(context,"working"))
+    pct_box={"pct":0}; last=[-1]
+    loop=asyncio.get_running_loop()
+    def hook(d):
+        if d.get("status")=="downloading":
+            total=d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            if total:
+                pct=int(d.get("downloaded_bytes",0)*100/total)
+                if pct>=last[0]+5:
+                    last[0]=pct; pct_box["pct"]=pct
+                    asyncio.run_coroutine_threadsafe(progress_update(status,context,pct_box),loop)
+    try:
+        await context.bot.send_chat_action(message.chat_id,ChatAction.UPLOAD_DOCUMENT)
+        quality=int(context.user_data.get("quality",2160))
+        path,title=await asyncio.to_thread(download_media,url,audio_only,quality,hook)
+        if not path.exists(): raise RuntimeError("Downloaded file was not found")
+        size=path.stat().st_size/(1024*1024)
+        if size>MAX_FILE_MB: raise RuntimeError(f"File is {size:.1f} MB; Telegram limit configured at {MAX_FILE_MB} MB")
+        await status.edit_text(tr(context,"sending"))
         with path.open("rb") as media:
-            if audio_only:
-                await message.reply_audio(audio=media, title=title[:64], read_timeout=180, write_timeout=180)
-            else:
-                await message.reply_video(video=media, caption=title[:900], read_timeout=180, write_timeout=180, supports_streaming=True)
+            if audio_only: await message.reply_audio(audio=media,title=title[:64],read_timeout=240,write_timeout=240)
+            else: await message.reply_video(video=media,caption=title[:900],supports_streaming=True,read_timeout=240,write_timeout=240)
         await status.delete()
     except Exception as exc:
-        log.exception("Download failed")
-        try:
-            await status.edit_text(f"❌ Ma suuragelin: {str(exc)[:700]}\n\nHubi link-ga ama isku day mid kale.")
-        except Exception:
-            pass
+        log.exception("Download/send failed")
+        await status.edit_text(tr(context,"failed",error=str(exc)[:600]))
     finally:
         for p in DOWNLOAD_DIR.glob("*"):
             try:
-                if p.is_file():
-                    p.unlink()
-            except OSError:
-                pass
+                if p.is_file(): p.unlink()
+            except OSError: pass
 
+async def playlist_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    q=update.callback_query
+    # handled via callback router below
+async def error_handler(update,context):
+    log.exception("Unhandled Telegram handler error",exc_info=context.error)
 
 def main():
-    if not TOKEN:
-        raise RuntimeError("BOT_TOKEN environment variable is missing. Add it in Railway Variables.")
-    app = Application.builder().token(TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("help", help_cmd))
-    app.add_handler(CommandHandler("audio", audio_cmd))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_link))
+    if not TOKEN: raise RuntimeError("BOT_TOKEN environment variable is missing")
+    app=Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start",start))
+    app.add_handler(CommandHandler("help",help_cmd))
+    app.add_handler(CommandHandler("lang",lang_cmd))
+    app.add_handler(CommandHandler("quality",quality_cmd))
+    app.add_handler(CommandHandler("audio",audio_cmd))
+    app.add_handler(CallbackQueryHandler(on_callback))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND,handle_link))
+    app.add_error_handler(error_handler)
     log.info("Somali Video Downloader bot is starting")
     app.run_polling(drop_pending_updates=True)
 
-
-if __name__ == "__main__":
-    main()
+if __name__=="__main__": main()
