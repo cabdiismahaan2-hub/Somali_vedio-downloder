@@ -89,7 +89,10 @@ async def on_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
         if not url:
             await q.edit_message_text("Fadlan link-ga mar kale soo dir.")
             return
-        await q.edit_message_text(tr(context,"working"))
+        if q.message and q.message.photo:
+            await q.edit_message_caption(caption=tr(context,"working"), reply_markup=None)
+        else:
+            await q.edit_message_text(tr(context,"working"), reply_markup=None)
         if mode=="playlist":
             await do_playlist(q.message,context,url)
         else:
