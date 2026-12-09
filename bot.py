@@ -86,7 +86,10 @@ async def on_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
     if data.startswith("get:"):
         _,mode,url=data.split(":",2)
         await q.edit_message_text(tr(context,"working"))
-        await do_download(q.message,context,url,mode=="audio")
+        if mode=="playlist":
+            await do_playlist(q.message,context,url)
+        else:
+            await do_download(q.message,context,url,mode=="audio")
         
 async def handle_link(update:Update,context:ContextTypes.DEFAULT_TYPE):
     msg=update.effective_message
@@ -184,6 +187,34 @@ async def do_download(message,context,url,audio_only=False):
 async def playlist_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
     q=update.callback_query
     # handled via callback router below
+async def do_playlist(message,context,url):
+    status=await message.reply_text(tr(context,"working"))
+    try:
+        opts=base_opts()
+        opts.update({"noplaylist":False,"playlistend":MAX_PLAYLIST_ITEMS,
+                     "format":"best[height<=1080]/best","merge_output_format":"mp4"})
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            await asyncio.to_thread(ydl.download,[url])
+        files=sorted([p for p in DOWNLOAD_DIR.glob("*") if p.is_file()])
+        if not files: raise RuntimeError("Playlist ma soo dejin wax fayl ah.")
+        sent=0
+        for path in files[:MAX_PLAYLIST_ITEMS]:
+            if path.stat().st_size > MAX_FILE_MB*1024*1024:
+                await message.reply_text(f"Skipped {path.name}: file exceeds Telegram size limit.")
+                continue
+            with path.open("rb") as media:
+                await message.reply_video(video=media,caption=path.stem[:900],supports_streaming=True,read_timeout=240,write_timeout=240)
+            sent+=1
+        await status.edit_text(f"Playlist waa dhammaatay. Waxaa la diray {sent} video.")
+    except Exception as exc:
+        log.exception("Playlist failed")
+        await status.edit_text(tr(context,"failed",error=str(exc)[:500]))
+    finally:
+        for p in DOWNLOAD_DIR.glob("*"):
+            try:
+                if p.is_file(): p.unlink()
+            except OSError: pass
+
 async def error_handler(update,context):
     log.exception("Unhandled Telegram handler error",exc_info=context.error)
 
