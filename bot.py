@@ -14,13 +14,17 @@ TOKEN = os.getenv("BOT_TOKEN")
 MAX_FILE_MB = int(os.getenv("MAX_FILE_MB", "49"))
 DOWNLOAD_DIR = Path(tempfile.gettempdir()) / "video_bot"
 DOWNLOAD_DIR.mkdir(exist_ok=True)
-URL_RE = re.compile(r"https?://\\S+", re.I)
+URL_RE = re.compile(r"https?://\S+", re.I)
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     level=os.getenv("LOG_LEVEL", "INFO"),
 )
 log = logging.getLogger("video-downloader")
+# Avoid leaking the Telegram bot token through HTTP request URLs in Railway logs.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+logging.getLogger("telegram").setLevel(logging.WARNING)
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
