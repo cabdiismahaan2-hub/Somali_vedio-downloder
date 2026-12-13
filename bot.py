@@ -190,7 +190,12 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not url:
             await q.edit_message_text("Fadlan link-ga mar kale soo dir.")
             return
-        await q.edit_message_text(tr(context, "working"))
+        # The preview is usually a photo with a caption; edit its caption,
+        # not its text. Telegram rejects edit_message_text on photo messages.
+        if q.message and q.message.photo:
+            await q.edit_message_caption(caption=tr(context, "working"), reply_markup=None)
+        else:
+            await q.edit_message_text(tr(context, "working"), reply_markup=None)
         if mode == "playlist":
             await do_playlist(q.message, context, url)
         else:
