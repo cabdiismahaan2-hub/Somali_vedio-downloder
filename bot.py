@@ -60,16 +60,64 @@ def extract_preview(url):
         return ydl.extract_info(url,download=False)
 
 async def start(update:Update,context:ContextTypes.DEFAULT_TYPE):
-    await update.effective_message.reply_text(tr(context,"welcome"))
+    name = update.effective_user.first_name or "Saaxiib"
+    welcome = (
+        "╭━━━「 <b>SOMALI VIDEO DOWNLOADER</b> 」━━━╮\\n"
+        f"│ 👋 <b>Ku soo dhowow, {name}!</b>\\n"
+        "│\\n"
+        "│ 🎬 Soo dejiso videos si fudud oo degdeg ah.\\n"
+        "│ 🎵 Ka dooro Video ama MP3.\\n"
+        "│ 💎 Dooro tayada kugu habboon ilaa 4K.\\n"
+        "│\\n"
+        "╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯\\n\\n"
+        "📌 <b>Sida loo isticmaalo</b>\\n"
+        "1️⃣ Ii soo dir link-ga video-ga.\\n"
+        "2️⃣ Dooro Video ama MP3.\\n"
+        "3️⃣ Sug inta faylka laguu soo dirayo.\\n\\n"
+        "⚙️ <b>Tayo:</b> /quality\\n"
+        "🌐 <b>Luqad:</b> /lang\\n"
+        "❓ <b>Caawimaad:</b> /help\\n\\n"
+        "<i>⚡ Degdeg • Fudud • Bilaash</i>"
+    )
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("🎞️ Dooro Quality", callback_data="show_quality")],
+        [InlineKeyboardButton("❓ Help", callback_data="show_help"),
+         InlineKeyboardButton("🌐 Language", callback_data="show_lang")]
+    ])
+    await update.effective_message.reply_text(welcome, reply_markup=keyboard, parse_mode="HTML")
 async def help_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(tr(context,"help",n=MAX_PLAYLIST_ITEMS))
 async def lang_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     kb=InlineKeyboardMarkup([[InlineKeyboardButton("🇸🇴 Soomaali",callback_data="lang:so"),InlineKeyboardButton("🇬🇧 English",callback_data="lang:en"),InlineKeyboardButton("🇸🇦 العربية",callback_data="lang:ar")]])
     await update.effective_message.reply_text("Dooro luqad / Choose language / اختر اللغة",reply_markup=kb)
+def quality_keyboard(selected=2160):
+    options = [
+        ("💎 4K Ultra HD", 2160), ("🔥 Full HD 1080p", 1080),
+        ("⭐ HD 720p", 720), ("📱 480p", 480), ("⚡ 360p", 360)
+    ]
+    rows = []
+    for label, value in options:
+        mark = " ✓" if selected == value else ""
+        rows.append([InlineKeyboardButton(label + mark, callback_data=f"quality:{value}")])
+    rows.append([InlineKeyboardButton("🏆 Best Available", callback_data="quality:2160")])
+    return InlineKeyboardMarkup(rows)
+
 async def quality_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
-    kb=InlineKeyboardMarkup([[InlineKeyboardButton("4K / Best",callback_data="quality:2160"),InlineKeyboardButton("1080p",callback_data="quality:1080")],
-                             [InlineKeyboardButton("720p",callback_data="quality:720"),InlineKeyboardButton("480p",callback_data="quality:480")]])
-    await update.effective_message.reply_text(tr(context,"choose"),reply_markup=kb)
+    selected = int(context.user_data.get("quality", 2160))
+    text = (
+        "╭━━━「 <b>VIDEO QUALITY</b> 」━━━╮\\n"
+        "│ 🎬 <b>Dooro tayada video-ga</b>\\n"
+        "│\\n"
+        "│ 💎 4K — Tayada ugu sarreysa\\n"
+        "│ 🔥 1080p — Full HD\\n"
+        "│ ⭐ 720p — HD\\n"
+        "│ 📱 480p — Dhexdhexaad\\n"
+        "│ ⚡ 360p — Fayl yar\\n"
+        "╰━━━━━━━━━━━━━━━━━━━━━━━━╯\\n\\n"
+        f"✅ Tayada hadda kuu dooran: <b>{selected}p</b>\\n"
+        "<i>Tayadan ayaa loo adeegsan doonaa downloads-ka xiga.</i>"
+    )
+    await update.effective_message.reply_text(text, reply_markup=quality_keyboard(selected), parse_mode="HTML")
 async def audio_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     context.user_data["next_audio"]=True
     await update.effective_message.reply_text("🎵 Hadda ii soo dir link-ga MP3.")
@@ -80,10 +128,29 @@ async def on_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
     if data.startswith("lang:"):
         context.user_data["lang"]=data.split(":")[1]
         await q.edit_message_text(tr(context,"lang")); return
+    if data == "show_quality":
+        selected = int(context.user_data.get("quality", 2160))
+        text = f"🎬 <b>Dooro tayada video-ga</b>\\n\\n✅ Tayada hadda kuu dooran: <b>{selected}p</b>"
+        await q.edit_message_text(text, reply_markup=quality_keyboard(selected), parse_mode="HTML")
+        return
+    if data == "show_help":
+        await q.edit_message_text(tr(context, "help", n=MAX_PLAYLIST_ITEMS))
+        return
+    if data == "show_lang":
+        kb=InlineKeyboardMarkup([[InlineKeyboardButton("🇸🇴 Soomaali",callback_data="lang:so"),InlineKeyboardButton("🇬🇧 English",callback_data="lang:en"),InlineKeyboardButton("🇸🇦 العربية",callback_data="lang:ar")]])
+        await q.edit_message_text("Dooro luqad / Choose language / اختر اللغة",reply_markup=kb)
+        return
     if data.startswith("quality:"):
         context.user_data["quality"]=int(data.split(":")[1])
-        await q.edit_message_text(f"✅ Quality: {context.user_data['quality']}p"); return
-    if data.startswith("get:"):
+        selected = context.user_data["quality"]
+        await q.edit_message_text(
+            f"✅ <b>Tayada waa la kaydiyey: {selected}p</b>\\n\\n"
+            "Tayadan ayaa loo adeegsan doonaa downloads-ka xiga.\\n"
+            "Mar kasta waxaad ka beddeli kartaa /quality.",
+            parse_mode="HTML"
+        )
+        return
+    if data.startswith("get:")
         _,mode=data.split(":",1)
         url=context.user_data.get("pending_url")
         if not url:
