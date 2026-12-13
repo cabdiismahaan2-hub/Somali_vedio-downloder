@@ -149,7 +149,7 @@ async def on_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
             parse_mode="HTML"
         )
         return
-    if data.startswith("get:")
+    if data.startswith("get:"):
         _,mode=data.split(":",1)
         url=context.user_data.get("pending_url")
         if not url:
@@ -265,9 +265,10 @@ async def playlist_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
 async def do_playlist(message,context,url):
     status=await message.reply_text(tr(context,"working"))
     try:
+        quality = int(context.user_data.get("quality", 2160))
         opts=base_opts()
         opts.update({"noplaylist":False,"playlistend":MAX_PLAYLIST_ITEMS,
-                     "format":"best[height<=1080]/best","merge_output_format":"mp4"})
+                     "format":f"best[height<={quality}]/best","merge_output_format":"mp4"})
         with yt_dlp.YoutubeDL(opts) as ydl:
             await asyncio.to_thread(ydl.download,[url])
         files=sorted([p for p in DOWNLOAD_DIR.glob("*") if p.is_file()])
