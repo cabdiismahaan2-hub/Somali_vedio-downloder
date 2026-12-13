@@ -60,23 +60,22 @@ def extract_preview(url):
         return ydl.extract_info(url,download=False)
 
 async def start(update:Update,context:ContextTypes.DEFAULT_TYPE):
-    name = update.effective_user.first_name or "Saaxiib"
     welcome = (
-        "╭━━━「 <b>SOMALI VIDEO DOWNLOADER</b> 」━━━╮\\n"
-        f"│ 👋 <b>Ku soo dhowow, {name}!</b>\\n"
-        "│\\n"
-        "│ 🎬 Soo dejiso videos si fudud oo degdeg ah.\\n"
-        "│ 🎵 Ka dooro Video ama MP3.\\n"
-        "│ 💎 Dooro tayada kugu habboon ilaa 4K.\\n"
-        "│\\n"
-        "╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯\\n\\n"
-        "📌 <b>Sida loo isticmaalo</b>\\n"
-        "1️⃣ Ii soo dir link-ga video-ga.\\n"
-        "2️⃣ Dooro Video ama MP3.\\n"
-        "3️⃣ Sug inta faylka laguu soo dirayo.\\n\\n"
-        "⚙️ <b>Tayo:</b> /quality\\n"
-        "🌐 <b>Luqad:</b> /lang\\n"
-        "❓ <b>Caawimaad:</b> /help\\n\\n"
+        "╭━━━「 <b>SOMALI VIDEO DOWNLOADER</b> 」━━━╮\n"
+        "│ 👋 <b>Ku soo dhowow!</b>\n"
+        "│\n"
+        "│ 🎬 Soo dejiso videos si fudud oo degdeg ah.\n"
+        "│ 🎵 Ka dooro Video ama MP3.\n"
+        "│ 💎 Dooro tayada kugu habboon ilaa 4K.\n"
+        "│\n"
+        "╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯\n\n"
+        "📌 <b>Sida loo isticmaalo</b>\n"
+        "1️⃣ Ii soo dir link-ga video-ga.\n"
+        "2️⃣ Dooro Video ama MP3.\n"
+        "3️⃣ Sug inta faylka laguu soo dirayo.\n\n"
+        "⚙️ <b>Tayo:</b> /quality\n"
+        "🌐 <b>Luqad:</b> /lang\n"
+        "❓ <b>Caawimaad:</b> /help\n\n"
         "<i>⚡ Degdeg • Fudud • Bilaash</i>"
     )
     keyboard = InlineKeyboardMarkup([
@@ -105,16 +104,16 @@ def quality_keyboard(selected=2160):
 async def quality_cmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     selected = int(context.user_data.get("quality", 2160))
     text = (
-        "╭━━━「 <b>VIDEO QUALITY</b> 」━━━╮\\n"
-        "│ 🎬 <b>Dooro tayada video-ga</b>\\n"
-        "│\\n"
-        "│ 💎 4K — Tayada ugu sarreysa\\n"
-        "│ 🔥 1080p — Full HD\\n"
-        "│ ⭐ 720p — HD\\n"
-        "│ 📱 480p — Dhexdhexaad\\n"
-        "│ ⚡ 360p — Fayl yar\\n"
-        "╰━━━━━━━━━━━━━━━━━━━━━━━━╯\\n\\n"
-        f"✅ Tayada hadda kuu dooran: <b>{selected}p</b>\\n"
+        "╭━━━「 <b>VIDEO QUALITY</b> 」━━━╮\n"
+        "│ 🎬 <b>Dooro tayada video-ga</b>\n"
+        "│\n"
+        "│ 💎 4K — Tayada ugu sarreysa\n"
+        "│ 🔥 1080p — Full HD\n"
+        "│ ⭐ 720p — HD\n"
+        "│ 📱 480p — Dhexdhexaad\n"
+        "│ ⚡ 360p — Fayl yar\n"
+        "╰━━━━━━━━━━━━━━━━━━━━━━━━╯\n\n"
+        f"✅ Tayada hadda kuu dooran: <b>{selected}p</b>\n"
         "<i>Tayadan ayaa loo adeegsan doonaa downloads-ka xiga.</i>"
     )
     await update.effective_message.reply_text(text, reply_markup=quality_keyboard(selected), parse_mode="HTML")
@@ -130,7 +129,7 @@ async def on_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
         await q.edit_message_text(tr(context,"lang")); return
     if data == "show_quality":
         selected = int(context.user_data.get("quality", 2160))
-        text = f"🎬 <b>Dooro tayada video-ga</b>\\n\\n✅ Tayada hadda kuu dooran: <b>{selected}p</b>"
+        text = f"🎬 <b>Dooro tayada video-ga</b>\n\n✅ Tayada hadda kuu dooran: <b>{selected}p</b>"
         await q.edit_message_text(text, reply_markup=quality_keyboard(selected), parse_mode="HTML")
         return
     if data == "show_help":
@@ -144,8 +143,8 @@ async def on_callback(update:Update,context:ContextTypes.DEFAULT_TYPE):
         context.user_data["quality"]=int(data.split(":")[1])
         selected = context.user_data["quality"]
         await q.edit_message_text(
-            f"✅ <b>Tayada waa la kaydiyey: {selected}p</b>\\n\\n"
-            "Tayadan ayaa loo adeegsan doonaa downloads-ka xiga.\\n"
+            f"✅ <b>Tayada waa la kaydiyey: {selected}p</b>\n\n"
+            "Tayadan ayaa loo adeegsan doonaa downloads-ka xiga.\n"
             "Mar kasta waxaad ka beddeli kartaa /quality.",
             parse_mode="HTML"
         )
