@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import re
+import subprocess
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -209,6 +210,27 @@ async def progress_update(status,context,pct_box):
     try: await status.edit_text(tr(context,"downloading",pct=pct))
     except Exception: pass
 
+def remux_video_copy(path):
+    """Remux to MP4 with FFmpeg stream copy; never re-encode video/audio."""
+    path = Path(path)
+    if path.suffix.lower() == ".mp4":
+        return path
+    output = path.with_name(path.stem + "-copy.mp4")
+    cmd = [
+        "ffmpeg", "-y", "-i", str(path),
+        "-map", "0:v?", "-map", "0:a?", "-c", "copy",
+        "-movflags", "+faststart", str(output)
+    ]
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if output.exists() and output.stat().st_size:
+            path.unlink(missing_ok=True)
+            return output
+    except (OSError, subprocess.CalledProcessError) as exc:
+        log.warning("FFmpeg stream-copy remux skipped for %s: %s", path, exc)
+    output.unlink(missing_ok=True)
+    return path
+
 def download_media(url,audio_only,quality,progress_hook):
     opts=base_opts()
     opts.update({"noplaylist":True,"progress_hooks":[progress_hook]})
@@ -224,6 +246,8 @@ def download_media(url,audio_only,quality,progress_hook):
         elif not path.exists():
             matches=list(DOWNLOAD_DIR.glob(f"*{info.get('id','')}*"))
             if matches: path=matches[0]
+        if not audio_only:
+            path = remux_video_copy(path)
         return path,info.get("title","Media")
 
 async def do_download(message,context,url,audio_only=False):
@@ -275,6 +299,7 @@ async def do_playlist(message,context,url):
         if not files: raise RuntimeError("Playlist ma soo dejin wax fayl ah.")
         sent=0
         for path in files[:MAX_PLAYLIST_ITEMS]:
+            path = remux_video_copy(path)
             if path.stat().st_size > MAX_FILE_MB*1024*1024:
                 await message.reply_text(f"Skipped {path.name}: file exceeds Telegram size limit.")
                 continue
